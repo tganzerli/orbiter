@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8
+
+- The pubspec declares the supported platforms (Linux, macOS and Windows), so pub.dev no longer lists Android and
+  iOS. No code change.
+
 ## 0.1.7
 
 - `ConcurrencyLimit.rejectResponse`: builds the refusal from the request (for example with CORS headers, so a
