@@ -26,7 +26,7 @@ request in a single interceptor.
 - **Pipeline folded at startup:** interceptors are composed once, when the handler is built, so a request pays no
   chain-assembly cost; any interceptor can short-circuit.
 - **Radix router:** lookup by path segment, static routes before dynamic ones, parameters (`:id`), wildcards
-  (`*path`), and correct `404` and `405` with the `Allow` header.
+  (`*path`), correct `404` and `405` with the `Allow` header, and `HEAD` served by the `GET` route.
 - **Typed request context without zones:** `request.context.set(value)` / `get<T>()`, stored on the request.
 - **Guaranteed cleanup:** hooks run in reverse order after the response is written (streamed bodies included),
   also on uncaught errors and client disconnects.
@@ -171,10 +171,11 @@ register `request.addCleanupHook` instead of relying on code after `next`, which
 Two hooks on `BackendServer.bind` handle failures, and they do different jobs:
 
 * **`errorHandler`** turns an unhandled error into the response the client gets. The default answers `413` for
-  `PayloadTooLargeException` and a generic `500` for anything else. A custom handler **replaces** the default, so
-  it has to answer the `413` case itself.
+  `PayloadTooLargeException`, `400` for `InvalidJsonException` (a body `readAsJson()` cannot decode) and a generic
+  `500` for anything else. A custom handler **replaces** the default, so it has to answer the `413` and `400` cases
+  itself.
 * **`onError`** reports the failure on the server side and returns nothing. It receives every unhandled handler
-  error (except `PayloadTooLargeException`) and every failure while writing the response, including the ones that
+  error (except `PayloadTooLargeException`, and `InvalidJsonException` under the default `errorHandler`) and every failure while writing the response, including the ones that
   happen after the client already has the status line. The default writes one line to `stderr`.
 
 ```dart
@@ -183,6 +184,7 @@ final server = await BackendServer.bind(
   port: 8080,
   errorHandler: (error, stackTrace, request) => switch (error) {
     PayloadTooLargeException() => Response(413),
+    InvalidJsonException() => Response.badRequest(),
     NotFoundError() => Response.notFound(),
     _ => Response.internalServerError(),
   },
@@ -203,6 +205,13 @@ it somewhere else, e.g. `requestLogger(logFn: log.info)`.
   `BackendServer.bind(maxBodySize: ...)`; `null` disables the limit.
 * **Error reporting:** unhandled handler errors and response-write failures go to `onError`
   (default: one line on `stderr`). The client only sees a generic `500`.
+* **Invalid JSON:** `request.readAsJson()` throws `InvalidJsonException` (a `FormatException`) for a body that is
+  not UTF-8 JSON, answered as `400`.
+* **Response content type:** a `Map` or `List` body is sent as `application/json; charset=utf-8` unless the
+  response declares a `content-type` of its own.
+* **`HEAD`:** a path with a `GET` route and no `HEAD` route answers `HEAD` by running the `GET` handler and
+  discarding the body; a `Stream` body is cancelled instead of consumed. `request.method` stays `HEAD`, so an
+  interceptor that guards `GET` has to guard `HEAD` too.
 * **Response writing:** an invalid header value (e.g. containing `\r\n`) yields a `500` instead
   of a hanging connection.
 * **CORS:** `cors()` with `'*'` answers `Access-Control-Allow-Origin: *` and cannot be combined with

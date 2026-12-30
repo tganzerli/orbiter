@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.9
+
+Bug fixes that change what clients see:
+
+- A `Map` or `List` body is sent as `application/json; charset=utf-8` when the response declares no `content-type`.
+  It was sent as `text/plain; charset=utf-8`. A declared `content-type` is kept, as before.
+- A body that `readAsJson()` cannot decode (invalid JSON or invalid UTF-8) is answered with `400` instead of `500`,
+  and the default error handler no longer passes it to `onError`. `readAsJson()` now throws `InvalidJsonException`,
+  which is a `FormatException`. With a custom `errorHandler` the status it answers and the `onError` report stay
+  as they were; the error text now starts with `InvalidJsonException`.
+- `HEAD` on a path with a `GET` route and no `HEAD` route runs the `GET` handler instead of answering `405`, and the
+  `Allow` header of a `405` lists `HEAD` along with `GET`. `request.method` stays `HEAD`: an interceptor that only
+  checks `GET` has to check `HEAD` too.
+- The `Stream` body of a response to a `HEAD` request is cancelled. It was read to the end and discarded, so an
+  endless stream never finished.
+
 ## 0.1.8
 
 - The pubspec declares the supported platforms (Linux, macOS and Windows), so pub.dev no longer lists Android and

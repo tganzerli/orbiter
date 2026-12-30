@@ -4,6 +4,7 @@ import 'dart:io' if (dart.library.io) 'dart:io';
 import 'dart:typed_data';
 
 import '../context/request_context.dart';
+import 'invalid_json_exception.dart';
 import 'payload_too_large_exception.dart';
 
 /// Represents an incoming HTTP request in `orbiter`.
@@ -160,10 +161,19 @@ class Request {
     return encoding.decode(bytes);
   }
 
-  /// Reads and parses the request body as JSON.
+  /// Reads and parses the request body as JSON; a blank body is `null`.
+  ///
+  /// Throws [InvalidJsonException] when the body is not valid UTF-8 JSON.
   Future<Object?> readAsJson() async {
-    final text = await readAsString();
-    if (text.trim().isEmpty) return null;
-    return jsonDecode(text);
+    try {
+      final text = await readAsString();
+      if (text.trim().isEmpty) return null;
+      return jsonDecode(text);
+    } on FormatException catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        InvalidJsonException(error.message, error.source, error.offset),
+        stackTrace,
+      );
+    }
   }
 }

@@ -69,6 +69,8 @@ final class Router {
 
   /// Processes the request and dispatches it to the matching handler.
   ///
+  /// A `HEAD` request on a path without a `HEAD` route runs the `GET` route.
+  ///
   /// Synchronous by design: returns the handler's [FutureOr] without wrapping it in another
   /// [Future], and 404/405 are returned as an immediate [Response].
   FutureOr<Response> call(Request request) {
@@ -82,11 +84,18 @@ final class Router {
 
     final routes = match.node.routes;
     final method = request.method;
-    final route = routes[method] ?? routes[method.toUpperCase()];
+    var route = routes[method] ?? routes[method.toUpperCase()];
+    if (route == null && method.toUpperCase() == 'HEAD') {
+      route = routes['GET'];
+    }
 
     if (route == null) {
       // The path exists in the tree, but the method does not match -> 405 Method Not Allowed
-      final allowed = routes.keys.toList()..sort();
+      final allowed = <String>{
+        ...routes.keys,
+        if (routes.containsKey('GET')) 'HEAD',
+      }.toList()
+        ..sort();
       return Response(
         405,
         headers: <String, List<String>>{

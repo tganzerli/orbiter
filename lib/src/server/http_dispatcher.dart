@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../pipeline/handler.dart';
+import '../request/invalid_json_exception.dart';
 import '../request/payload_too_large_exception.dart';
 import '../request/request.dart';
 import '../response/response.dart';
@@ -82,8 +83,8 @@ final class HttpDispatcher {
   /// Creates an instance of [HttpDispatcher].
   ///
   /// If [errorHandler] is not provided, [_defaultErrorHandler] is used, which emits
-  /// `413` for [PayloadTooLargeException] and HTTP 500 as JSON without internal
-  /// details for everything else.
+  /// `413` for [PayloadTooLargeException], `400` for [InvalidJsonException] and
+  /// HTTP 500 as JSON without internal details for everything else.
   HttpDispatcher({
     required this.rootHandler,
     ErrorHandler? errorHandler,
@@ -244,7 +245,12 @@ final class HttpDispatcher {
     StackTrace stackTrace,
     Request request,
   ) async {
-    if (error is! PayloadTooLargeException) {
+    // Invalid JSON is the client's mistake only when the default handler answers
+    // it with 400; a custom handler may turn it into anything, so it is reported.
+    final answeredAsClientError = error is PayloadTooLargeException ||
+        (error is InvalidJsonException &&
+            identical(errorHandler, _defaultErrorHandler));
+    if (!answeredAsClientError) {
       _report(error, stackTrace, request);
     }
     try {
@@ -288,9 +294,19 @@ final class HttpDispatcher {
         } else if (body is String) {
           ioResponse.write(body);
         } else if (body is Stream<List<int>>) {
-          await _writeStream(body, ioResponse, request);
+          // `dart:io` discards the body of a HEAD response by draining the
+          // stream, which for an endless one never ends.
+          if (request.method.toUpperCase() == 'HEAD') {
+            await body.listen(null).cancel().timeout(_streamCancelGrace);
+          } else {
+            await _writeStream(body, ioResponse, request);
+          }
         } else if (body is Map || body is List) {
-          ioResponse.headers.contentType ??= ContentType.json;
+          // `ioResponse` always carries the `text/plain` default of `dart:io`,
+          // so what the handler declared is read from the [Response].
+          if (response.getHeader('content-type') == null) {
+            ioResponse.headers.contentType = ContentType.json;
+          }
           ioResponse.write(jsonEncode(body));
         } else {
           // Fallback for any other type, serialized via toString
@@ -379,14 +395,15 @@ final class HttpDispatcher {
     }
   }
 
-  /// Default Error Boundary: 413 for a body above the limit; JSON 500 without leaking
-  /// internal details otherwise.
+  /// Default Error Boundary: 413 for a body above the limit, 400 for a body that is
+  /// not JSON; JSON 500 without leaking internal details otherwise.
   static Response _defaultErrorHandler(
     Object error,
     StackTrace stackTrace,
     Request request,
   ) {
     if (error is PayloadTooLargeException) return _payloadTooLarge;
+    if (error is InvalidJsonException) return _badRequest;
     return Response.internalServerError(
       message: 'Internal Server Error',
     );
@@ -408,6 +425,14 @@ final class HttpDispatcher {
       'content-type': ['application/json; charset=utf-8'],
     },
     body: utf8.encode('{"error":"Payload Too Large","code":413}'),
+  );
+
+  static final Response _badRequest = Response(
+    400,
+    headers: const <String, List<String>>{
+      'content-type': ['application/json; charset=utf-8'],
+    },
+    body: utf8.encode('{"error":"Bad Request","code":400}'),
   );
 
   static Response _serviceUnavailable(int retryAfterSeconds) => Response(

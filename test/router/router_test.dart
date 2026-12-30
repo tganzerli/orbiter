@@ -135,7 +135,7 @@ void main() {
       ));
 
       expect(putRes.statusCode, equals(405));
-      expect(putRes.headers['allow'], equals(['GET, POST']));
+      expect(putRes.headers['allow'], equals(['GET, HEAD, POST']));
       expect(putRes.body, equals('Method Not Allowed'));
     });
 
@@ -270,7 +270,7 @@ void main() {
           await client.postUrl(Uri.parse('http://127.0.0.1:$port/health'));
       final res5 = await req5.close();
       expect(res5.statusCode, equals(405));
-      expect(res5.headers.value('allow'), equals('GET'));
+      expect(res5.headers.value('allow'), equals('GET, HEAD'));
 
       // 6. 404 on nonexistent route
       final req6 =

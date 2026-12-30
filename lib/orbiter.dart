@@ -4,6 +4,7 @@ library orbiter;
 export 'src/context/request_context.dart';
 export 'src/pipeline/handler.dart';
 export 'src/pipeline/interceptor.dart';
+export 'src/request/invalid_json_exception.dart';
 export 'src/request/payload_too_large_exception.dart';
 export 'src/request/request.dart';
 export 'src/response/response.dart';
